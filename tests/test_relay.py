@@ -204,3 +204,21 @@ def test_end_to_end_with_real_worker(relay, monkeypatch):
         assert e.value.code == "method_not_allowed"
     finally:
         stop.set()
+
+
+def test_sweep_finds_expired_jobs_through_an_index_on_finished():
+    s = relay_app.Store(":memory:")
+    old, fresh = s.create({"host": "h", "path": "/"}), s.create({"host": "h", "path": "/"})
+    for job_id in (old, fresh):
+        s.finish(job_id, {"ok": True})
+    s.db.execute("UPDATE jobs SET finished = finished - ? WHERE id = ?", (relay_app.RETENTION + 60, old))
+
+    statements: list[str] = []
+    s.db.set_trace_callback(statements.append)
+    s.sweep()
+    s.db.set_trace_callback(None)
+
+    assert s.get(old) is None and s.get(fresh) is not None
+    delete = next(q for q in statements if q.startswith("DELETE"))
+    plan = " ".join(r["detail"] for r in s.db.execute("EXPLAIN QUERY PLAN " + delete))
+    assert "finished<?" in plan, plan
