@@ -64,6 +64,9 @@ class Store:
                 finished REAL
             )""")
         self.db.execute("CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, created)")
+        # The retention DELETE in sweep() runs every 2 s on the event loop. Without `finished` in an
+        # index SQLite reads every stored result to find it, and the relay stops answering meanwhile.
+        self.db.execute("CREATE INDEX IF NOT EXISTS jobs_finished ON jobs(state, finished)")
         self.new_job = asyncio.Event()
         self.waiters: dict[str, asyncio.Event] = {}
         self.worker_seen = 0.0
